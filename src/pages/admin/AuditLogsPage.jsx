@@ -1,22 +1,440 @@
+
 import { useCallback, useEffect, useState } from 'react'
-import { ClipboardList, LoaderCircle, RefreshCw } from 'lucide-react'
+import {
+  ClipboardList,
+  LoaderCircle,
+  RefreshCw,
+  ChevronLeft,
+  ChevronRight,
+  AlertCircle,
+} from 'lucide-react'
+
 import auditService from '../../services/auditService'
 import { getApiErrorMessage } from '../../utils/apiError'
 
+// Convert stored JSON into an object.
+function parseAuditValues(values) {
+  if (!values) return {}
+
+  if (typeof values === 'object') {
+    return values
+  }
+
+  try {
+    return JSON.parse(values)
+  } catch {
+    return {}
+  }
+}
+
+// Make field names readable.
+function formatFieldName(key) {
+  return key
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/Id$/, ' ID')
+    .replace(/^./, character => character.toUpperCase())
+}
+
+// Make values readable.
+function formatAuditValue(value) {
+  if (value === null || value === undefined) return '—'
+
+  if (typeof value === 'boolean') {
+    return value ? 'Yes' : 'No'
+  }
+
+  if (value === 'InProgress') {
+    return 'In Progress'
+  }
+
+  if (typeof value === 'object') {
+    return JSON.stringify(value)
+  }
+
+  return String(value)
+}
+
+// Compare old and new values and return only changed fields.
+function getChangedFields(oldValues, newValues) {
+  const oldData = parseAuditValues(oldValues)
+  const newData = parseAuditValues(newValues)
+
+  const keys = new Set([
+    ...Object.keys(oldData),
+    ...Object.keys(newData),
+  ])
+
+  return [...keys]
+    .filter(key => {
+      return JSON.stringify(oldData[key]) !== JSON.stringify(newData[key])
+    })
+    .map(key => ({
+      field: formatFieldName(key),
+      previous: oldData[key],
+      updated: newData[key],
+    }))
+}
+
+// Display only actual changes.
+function ChangedValues({ log }) {
+  const changes = getChangedFields(log.oldValues, log.newValues)
+
+  if (!changes.length) return null
+
+  return (
+    <details className="mt-4">
+      <summary className="cursor-pointer text-sm font-semibold text-violet-600 hover:text-violet-700">
+        View changes ({changes.length})
+      </summary>
+
+      <div className="mt-3 space-y-3">
+        {changes.map(change => (
+          <div
+            key={change.field}
+            className="rounded-lg border border-slate-200 bg-slate-50 p-3"
+          >
+            <p className="mb-2 font-semibold text-slate-700">
+              {change.field}
+            </p>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-md bg-rose-100 px-3 py-1.5 text-xs font-medium text-rose-700">
+                {formatAuditValue(change.previous)}
+              </span>
+
+              <span className="text-slate-400">→</span>
+
+              <span className="rounded-md bg-emerald-100 px-3 py-1.5 text-xs font-medium text-emerald-700">
+                {formatAuditValue(change.updated)}
+              </span>
+            </div>
+          </div>
+        ))}
+      </div>
+    </details>
+  )
+}
+
 export default function AuditLogsPage() {
-  const [filters,setFilters]=useState({action:'',entityType:'',userId:''})
-  const [page,setPage]=useState(1)
-  const [result,setResult]=useState({data:[],totalPages:1,totalRecords:0})
-  const [loading,setLoading]=useState(true)
-  const [error,setError]=useState('')
-  const load=useCallback(async()=>{setLoading(true);setError('');try{const params={page,pageSize:20};Object.entries(filters).forEach(([k,v])=>{if(v.trim())params[k]=v.trim()});setResult(await auditService.getLogs(params))}catch(e){setError(getApiErrorMessage(e))}finally{setLoading(false)}},[filters,page])
-  useEffect(()=>{load()},[load])
-  const update=(key,value)=>{setFilters(s=>({...s,[key]:value}));setPage(1)}
-  return <div className="mx-auto max-w-6xl space-y-6">
-    <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-wider text-violet-600">Administration</p><h1 className="mt-1 text-2xl font-bold text-slate-900">Activity history</h1><p className="mt-1 text-sm text-slate-500">Review recorded actions across the help desk.</p></div><button onClick={load} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"><RefreshCw size={15}/> Refresh</button></div>
-    <div className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-3"><label className="text-xs font-semibold text-slate-600">Action<input value={filters.action} onChange={e=>update('action',e.target.value)} placeholder="e.g. Created" className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-normal outline-none focus:border-violet-400"/></label><label className="text-xs font-semibold text-slate-600">Entity type<input value={filters.entityType} onChange={e=>update('entityType',e.target.value)} placeholder="e.g. Ticket" className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-normal outline-none focus:border-violet-400"/></label><label className="text-xs font-semibold text-slate-600">User ID<input type="number" min="1" value={filters.userId} onChange={e=>update('userId',e.target.value)} placeholder="Filter by user ID" className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-normal outline-none focus:border-violet-400"/></label></div>
-    {error&&<p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
-    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white"><div className="flex items-center justify-between border-b border-slate-100 px-5 py-4"><span className="font-semibold text-slate-900">Recorded events</span><span className="text-xs text-slate-500">{result.totalRecords??0} total</span></div>{loading?<div className="flex justify-center p-12"><LoaderCircle className="animate-spin text-violet-600"/></div>:result.data?.length?<div className="divide-y divide-slate-100">{result.data.map(log=><div key={log.id} className="p-5"><div className="flex flex-wrap items-center justify-between gap-2"><div className="flex flex-wrap items-center gap-2"><span className="rounded-md bg-violet-50 px-2 py-1 text-xs font-semibold text-violet-700">{log.action}</span><span className="text-xs text-slate-500">{log.entityType}{log.entityId?` #${log.entityId}`:''}</span></div><time className="text-xs text-slate-400">{new Date(log.createdAt).toLocaleString()}</time></div><p className="mt-2 text-sm text-slate-800">{log.description}</p><p className="mt-2 text-xs text-slate-500">By <b className="font-medium text-slate-700">{log.userName||'System'}</b>{log.userId?` · User ID ${log.userId}`:''}{log.ticketId?` · Ticket #${log.ticketId}`:''}</p>{(log.oldValues||log.newValues)&&<details className="mt-3 text-xs text-slate-500"><summary className="cursor-pointer font-medium">View changed values</summary><div className="mt-2 grid gap-2 sm:grid-cols-2"><pre className="overflow-auto rounded-lg bg-slate-50 p-3">Old: {log.oldValues||'—'}</pre><pre className="overflow-auto rounded-lg bg-slate-50 p-3">New: {log.newValues||'—'}</pre></div></details>}</div>)}</div>:<div className="p-12 text-center"><ClipboardList size={30} className="mx-auto text-slate-300"/><p className="mt-3 font-semibold text-slate-800">No activity found</p><p className="mt-1 text-sm text-slate-500">Try changing the filters.</p></div>}</div>
-    <div className="flex items-center justify-between"><span className="text-xs text-slate-500">Page {result.currentPage||page} of {Math.max(1,result.totalPages||1)}</span><div className="flex gap-2"><button disabled={page<=1||loading} onClick={()=>setPage(p=>p-1)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm disabled:opacity-40">Previous</button><button disabled={page>=(result.totalPages||1)||loading} onClick={()=>setPage(p=>p+1)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm disabled:opacity-40">Next</button></div></div>
-  </div>
+  const [filters, setFilters] = useState({
+    action: '',
+    entityType: '',
+    userId: '',
+  })
+
+  const [page, setPage] = useState(1)
+
+  const [result, setResult] = useState({
+    data: [],
+    totalPages: 1,
+    totalRecords: 0,
+  })
+
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    setError('')
+
+    try {
+      const params = {
+        page,
+        pageSize: 20,
+      }
+
+      Object.entries(filters).forEach(([key, value]) => {
+        if (value.trim()) {
+          params[key] = value.trim()
+        }
+      })
+
+      const response = await auditService.getLogs(params)
+
+      setResult({
+        data: response.data || [],
+        totalPages: response.totalPages || 1,
+        totalRecords: response.totalRecords || 0,
+      })
+    } catch (err) {
+      setError(getApiErrorMessage(err))
+    } finally {
+      setLoading(false)
+    }
+  }, [filters, page])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  const updateFilter = (key, value) => {
+    setFilters(current => ({
+      ...current,
+      [key]: value,
+    }))
+
+    setPage(1)
+  }
+
+  const formatDate = date => {
+    if (!date) return '—'
+
+    return new Date(date).toLocaleString()
+  }
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6">
+
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-3">
+            <div className="rounded-xl bg-violet-100 p-3">
+              <ClipboardList className="h-6 w-6 text-violet-600" />
+            </div>
+
+            <div>
+              <h1 className="text-2xl font-bold text-slate-900">
+                Activity History
+              </h1>
+
+              <p className="mt-1 text-sm text-slate-500">
+                Track and review system activities.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <button
+          onClick={load}
+          disabled={loading}
+          className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:opacity-50"
+        >
+          <RefreshCw
+            className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`}
+          />
+          Refresh
+        </button>
+      </div>
+
+      {/* Summary */}
+      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <p className="text-sm font-medium text-slate-500">
+          Total activity records
+        </p>
+
+        <p className="mt-2 text-3xl font-bold text-slate-900">
+          {result.totalRecords}
+        </p>
+      </div>
+
+      {/* Filters */}
+      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <h2 className="mb-4 font-semibold text-slate-800">
+          Filter activity
+        </h2>
+
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-slate-600">
+              Action
+            </label>
+
+            <input
+              type="text"
+              value={filters.action}
+              onChange={e => updateFilter('action', e.target.value)}
+              placeholder="e.g. TicketCreated"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-100"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-slate-600">
+              Entity Type
+            </label>
+
+            <input
+              type="text"
+              value={filters.entityType}
+              onChange={e => updateFilter('entityType', e.target.value)}
+              placeholder="e.g. Ticket"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-100"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-slate-600">
+              User ID
+            </label>
+
+            <input
+              type="number"
+              min="1"
+              value={filters.userId}
+              onChange={e => updateFilter('userId', e.target.value)}
+              placeholder="Enter user ID"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-100"
+            />
+          </div>
+        </div>
+
+        <div className="mt-4 flex justify-end">
+          <button
+            onClick={() => {
+              setFilters({
+                action: '',
+                entityType: '',
+                userId: '',
+              })
+              setPage(1)
+            }}
+            className="text-sm font-medium text-violet-600 hover:text-violet-700"
+          >
+            Clear filters
+          </button>
+        </div>
+      </div>
+
+      {/* Activity Records */}
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+
+        <div className="border-b border-slate-200 px-5 py-4">
+          <h2 className="font-semibold text-slate-800">
+            Recent Activities
+          </h2>
+        </div>
+
+        {loading ? (
+          <div className="flex flex-col items-center justify-center py-16">
+            <LoaderCircle className="h-8 w-8 animate-spin text-violet-600" />
+
+            <p className="mt-3 text-sm text-slate-500">
+              Loading activity history...
+            </p>
+          </div>
+        ) : error ? (
+          <div className="flex flex-col items-center justify-center px-5 py-12 text-center">
+            <AlertCircle className="h-8 w-8 text-red-500" />
+
+            <p className="mt-3 text-sm font-medium text-red-600">
+              {error}
+            </p>
+
+            <button
+              onClick={load}
+              className="mt-4 rounded-lg bg-violet-600 px-4 py-2 text-sm font-medium text-white hover:bg-violet-700"
+            >
+              Try again
+            </button>
+          </div>
+        ) : result.data.length === 0 ? (
+          <div className="px-5 py-16 text-center">
+            <ClipboardList className="mx-auto h-10 w-10 text-slate-300" />
+
+            <p className="mt-3 font-medium text-slate-700">
+              No activity records found
+            </p>
+
+            <p className="mt-1 text-sm text-slate-500">
+              Try changing your filters.
+            </p>
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {result.data.map(log => (
+              <div key={log.id} className="p-5 transition hover:bg-slate-50">
+
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-md bg-violet-100 px-2.5 py-1 text-xs font-semibold text-violet-700">
+                        {log.action}
+                      </span>
+
+                      {log.entityType && (
+                        <span className="rounded-md bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">
+                          {log.entityType}
+                        </span>
+                      )}
+
+                      {log.entityId != null && (
+                        <span className="text-xs text-slate-400">
+                          ID: {log.entityId}
+                        </span>
+                      )}
+                    </div>
+
+                    <p className="mt-3 text-sm text-slate-700">
+                      {log.description || 'No description available.'}
+                    </p>
+
+                    <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
+                      <span>
+                        By: {log.userName || 'System'}
+                      </span>
+
+                      {log.userId != null && (
+                        <span>
+                          User ID: {log.userId}
+                        </span>
+                      )}
+
+                      {log.ticketId != null && (
+                        <span>
+                          Ticket ID: {log.ticketId}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Clean changed fields */}
+                    <ChangedValues log={log} />
+
+                  </div>
+
+                  <span className="shrink-0 text-xs text-slate-400">
+                    {formatDate(log.createdAt)}
+                  </span>
+                </div>
+
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Pagination */}
+      {!loading && !error && result.data.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-slate-500">
+            Page {page} of {result.totalPages}
+            {' · '}
+            {result.totalRecords} records
+          </p>
+
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setPage(current => Math.max(1, current - 1))}
+              disabled={page <= 1}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <ChevronLeft className="h-4 w-4" />
+              Previous
+            </button>
+
+            <button
+              onClick={() => setPage(current => Math.min(result.totalPages, current + 1))}
+              disabled={page >= result.totalPages}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Next
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+    </div>
+  )
 }
